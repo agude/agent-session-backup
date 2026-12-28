@@ -1,5 +1,6 @@
 """Tests for SQLite snapshots and the database sources in a backup pass."""
 
+import json
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -70,6 +71,14 @@ def test_plan_skips_a_destination_within_the_tolerance(tmp_path: Path) -> None:
     assert snapshot.plan(7_000_000_000, stat) is Action.COPY
 
 
+def _copied_count(tmp_path: Path) -> int:
+    """Return how many files the last pass copied."""
+    record = json.loads((tmp_path / "archive" / HOST / ".last-run.json").read_text("utf-8"))
+    copied = record["counts"]["copied"]
+    assert isinstance(copied, int)
+    return copied
+
+
 def make_config(tmp_path: Path, codex_home: Path, *, codex_sqlite: bool) -> Config:
     archive = tmp_path / "archive"
     archive.mkdir(exist_ok=True)
@@ -79,6 +88,8 @@ def make_config(tmp_path: Path, codex_home: Path, *, codex_sqlite: bool) -> Conf
         dest_root=archive,
         claude_home=tmp_path / "absent-claude",
         codex_home=codex_home,
+        gemini_home=tmp_path / "gemini",
+        t3_home=tmp_path / "absent-t3",
         sources=Sources(codex_sqlite=codex_sqlite),
     )
 
@@ -102,14 +113,13 @@ def test_a_pass_snapshots_a_changed_database_and_skips_an_unchanged_one(
 
     assert run_pass(config, state, now=lambda: NOW) == 0
     assert rows(copied) == ["one", "two"]
-    snapshot_path = state / SNAPSHOT_DIR_NAME / "codex" / "thread_history_1.sqlite"
-    first = snapshot_path.stat().st_mtime_ns
+    first = copied.stat().st_mtime_ns
 
     os.utime(live_database, ns=(first, first))
     Path(f"{live_database}-wal").touch()
     os.utime(Path(f"{live_database}-wal"), ns=(first, first))
     assert run_pass(config, state, now=lambda: NOW) == 0
-    assert snapshot_path.stat().st_mtime_ns == first
+    assert _copied_count(tmp_path) == 0
 
     with closing(sqlite3.connect(live_database)) as writer:
         writer.execute("insert into items (text) values ('three')")
@@ -118,6 +128,70 @@ def test_a_pass_snapshots_a_changed_database_and_skips_an_unchanged_one(
     os.utime(Path(f"{live_database}-wal"), ns=(later, later))
     assert run_pass(config, state, now=lambda: NOW) == 0
     assert rows(copied) == ["one", "two", "three"]
+
+
+def test_a_pass_keeps_no_snapshot_in_the_state_directory(
+    live_database: Path, tmp_path: Path
+) -> None:
+    config = make_config(tmp_path, live_database.parent, codex_sqlite=True)
+    state = tmp_path / "state"
+    assert run_pass(config, state, now=lambda: NOW) == 0
+    assert (tmp_path / "archive" / HOST / "codex" / "thread_history_1.sqlite").is_file()
+    assert [path for path in (state / SNAPSHOT_DIR_NAME).rglob("*") if path.is_file()] == []
+
+
+def test_an_idle_wal_database_is_copied_once_and_its_directory_is_unchanged(
+    tmp_path: Path,
+) -> None:
+    config = make_config(tmp_path, tmp_path / "absent-codex", codex_sqlite=False)
+    conversations = config.gemini_home / "antigravity-cli" / "conversations"
+    conversations.mkdir(parents=True)
+    database = conversations / "c1.db"
+    with closing(sqlite3.connect(database)) as writer:
+        assert writer.execute("pragma journal_mode=wal").fetchone() == ("wal",)
+        writer.execute("create table items (id integer primary key, text text)")
+        writer.execute("insert into items (text) values ('one')")
+        writer.commit()
+    assert [path.name for path in conversations.iterdir()] == ["c1.db"]
+    os.utime(database, ns=(10_000_000_000, 10_000_000_000))
+
+    assert run_pass(config, tmp_path / "state", now=lambda: NOW) == 0
+    assert _copied_count(tmp_path) == 1
+    copied = tmp_path / "archive" / HOST / "gemini" / "antigravity-cli" / "conversations" / "c1.db"
+    assert rows(copied) == ["one"]
+    assert [path.name for path in conversations.iterdir()] == ["c1.db"]
+
+    assert run_pass(config, tmp_path / "state", now=lambda: NOW) == 0
+    assert _copied_count(tmp_path) == 0
+
+
+def test_a_writer_that_appears_during_the_backup_is_included(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "c1.db"
+    with closing(sqlite3.connect(database)) as writer:
+        writer.execute("pragma journal_mode=wal")
+        writer.execute("create table items (id integer primary key, text text)")
+        writer.execute("insert into items (text) values ('one')")
+        writer.commit()
+    real_backup = snapshot._backup
+    writers: list[sqlite3.Connection] = []
+
+    def backup_then_write(source: Path, output: Path, query: str) -> None:
+        real_backup(source, output, query)
+        if not writers:
+            writers.append(sqlite3.connect(source))
+            writers[0].execute("insert into items (text) values ('two')")
+            writers[0].commit()
+
+    monkeypatch.setattr(snapshot, "_backup", backup_then_write)
+    output = tmp_path / "out" / "c1.db"
+    try:
+        snapshot.take(database, output)
+        assert rows(output) == ["one", "two"]
+    finally:
+        for connection in writers:
+            connection.close()
 
 
 def test_an_unreadable_database_is_a_recorded_error(tmp_path: Path) -> None:

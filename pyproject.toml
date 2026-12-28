@@ -1,7 +1,7 @@
 [project]
 name = "agent-session-backup"
 version = "0.2.1"
-description = "Hourly archive of Claude Code and Codex session transcripts to a NAS. The tool never deletes from the NAS."
+description = "Hourly archive of Claude Code, Codex, and Antigravity session transcripts to a NAS. The tool never deletes from the NAS."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "CC0-1.0"

@@ -31,6 +31,27 @@ CODEX_SQLITE_PATTERNS: tuple[str, ...] = (
     "state_*.sqlite",
     "thread_history_*.sqlite",
 )
+# One Antigravity data directory. The databases hold what the app opens; the logs hold
+# the same conversations as text. ``logs/chunks`` repeats the logs, so it is left out.
+_ANTIGRAVITY_LOGS = "brain/*/.system_generated/logs/*.jsonl"
+_ANTIGRAVITY_DATABASES = ("conversations/*.db", "conversation_summaries.db")
+_GEMINI_DIRECTORIES = ("antigravity", "antigravity-cli")
+# T3 Code runs Antigravity in a private profile for each account. A profile also holds
+# a sign-in token.
+T3_ANTIGRAVITY_DIRECTORY = PurePosixPath("userdata/providers/antigravity")
+_T3_PROFILE = "*/antigravity-acp"
+GEMINI_PATTERNS: tuple[str, ...] = tuple(
+    f"{directory}/{_ANTIGRAVITY_LOGS}" for directory in _GEMINI_DIRECTORIES
+)
+GEMINI_SQLITE_PATTERNS: tuple[str, ...] = tuple(
+    f"{directory}/{database}"
+    for directory in _GEMINI_DIRECTORIES
+    for database in _ANTIGRAVITY_DATABASES
+)
+T3_ANTIGRAVITY_PATTERNS: tuple[str, ...] = (f"{_T3_PROFILE}/{_ANTIGRAVITY_LOGS}",)
+T3_ANTIGRAVITY_SQLITE_PATTERNS: tuple[str, ...] = tuple(
+    f"{_T3_PROFILE}/{database}" for database in _ANTIGRAVITY_DATABASES
+)
 
 ErrorCallback = Callable[[Path, OSError], None]
 Segments = tuple[str, ...]
@@ -68,6 +89,20 @@ def iter_sources(config: Config, on_error: ErrorCallback | None = None) -> Itera
     if config.sources.codex_sqlite:
         found += _enumerate(
             config.codex_home, "codex", CODEX_SQLITE_PATTERNS, on_error, snapshot=True
+        )
+    if config.sources.antigravity:
+        t3_profiles = config.t3_home / T3_ANTIGRAVITY_DIRECTORY
+        found += _enumerate(config.gemini_home, "gemini", GEMINI_PATTERNS, on_error)
+        found += _enumerate(
+            config.gemini_home, "gemini", GEMINI_SQLITE_PATTERNS, on_error, snapshot=True
+        )
+        found += _enumerate(t3_profiles, "t3-antigravity", T3_ANTIGRAVITY_PATTERNS, on_error)
+        found += _enumerate(
+            t3_profiles,
+            "t3-antigravity",
+            T3_ANTIGRAVITY_SQLITE_PATTERNS,
+            on_error,
+            snapshot=True,
         )
     yield from sorted(found, key=lambda source: source.relpath.as_posix())
 

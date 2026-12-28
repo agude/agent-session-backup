@@ -4,10 +4,10 @@ Guidance for coding agents that work in this repository.
 
 ## Project
 
-agent-session-backup copies Claude Code and Codex session transcripts and prompt
-history from each machine to a NAS every hour. The NAS copy is the long-term
-archive. Claude Code deletes local transcripts after `cleanupPeriodDays`, and
-the backup never deletes anything on the NAS.
+agent-session-backup copies Claude Code, Codex, and Antigravity session
+transcripts and prompt history from each machine to a NAS every hour. The NAS
+copy is the long-term archive. Claude Code deletes local transcripts after
+`cleanupPeriodDays`, and the backup never deletes anything on the NAS.
 
 agent-session-backup is a Python package with the import name `agent_session_backup`
 and a `src/` layout. It supports Python 3.11 and newer.
@@ -32,7 +32,7 @@ CI pass.
 ## Invariants
 
 - The tool never deletes a backed-up file or a `.bak` file under `dest_root`.
-  It removes only its own temporary files: `.<name>.<pid>.tmp` files that a
+  Under `dest_root`, it removes only its own temporary files: `.<name>.<pid>.tmp` files that a
   copy or the `.last-run.json` write creates, and stale ones that an
   interrupted copy left behind. Tests record every unlink to check this.
 - Add a source only by extending an allowlist in `sources.py`. No other code
@@ -43,6 +43,7 @@ CI pass.
   and fake `crontab` and `launchctl` programs or injected runners stand in for
   the real ones.
 - A SQLite database is copied only through `snapshot.take`, never as a live file.
+  Taking a snapshot must not create a file beside an idle database.
 
 ## Rules
 

@@ -70,6 +70,8 @@ def world(tmp_path: Path) -> World:
     dest = tmp_path / "nas"
     _write(dest / destination.SENTINEL_NAME, b"{}\n")
     config = Config(
+        gemini_home=tmp_path / "absent-gemini",
+        t3_home=tmp_path / "absent-t3",
         host=HOST,
         dest_root=dest,
         claude_home=claude,

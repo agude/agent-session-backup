@@ -1,9 +1,9 @@
 # agent-session-backup
 
-agent-session-backup copies Claude Code and Codex session transcripts and prompt
-history from each machine to a NAS every hour. The NAS copy is the long-term
-archive. Claude Code deletes local transcripts after `cleanupPeriodDays`, and
-the backup never deletes anything on the NAS.
+agent-session-backup copies Claude Code, Codex, and Antigravity session
+transcripts and prompt history from each machine to a NAS every hour. The NAS
+copy is the long-term archive. Claude Code deletes local transcripts after
+`cleanupPeriodDays`, and the backup never deletes anything on the NAS.
 
 ## Install
 
@@ -62,9 +62,12 @@ Windows. `AGENT_SESSION_BACKUP_CONFIG` replaces the path. Unknown keys are error
 | `dest_root` | Linux: `~/synology/Archive/agent-sessions`. macOS and Windows: required. |
 | `claude_home` | `~/.claude` |
 | `codex_home` | `$CODEX_HOME`, or `~/.codex` |
+| `gemini_home` | `~/.gemini` |
+| `t3_home` | `$T3CODE_HOME`, or `~/.t3` |
 | `claude_desktop_home` | Windows: the Claude desktop app's data directory, if it exists. Elsewhere: none. |
 | `[sources] claude` | `true` |
 | `[sources] codex` | `true` |
+| `[sources] antigravity` | `true` |
 | `[sources] claude_desktop` | `true` |
 | `[sources] codex_sqlite` | Windows: `true`. Elsewhere: `false`. |
 
@@ -154,6 +157,19 @@ The Codex desktop app keeps its conversations in `thread_history_*.sqlite` and
 removes most rollout files, so on Windows the databases are the only copy of
 most threads. `state_*.sqlite` holds each thread's title, folder, and source.
 
+Antigravity, with `[sources] antigravity`, from the app
+(`~/.gemini/antigravity`), its command line (`~/.gemini/antigravity-cli`), and the
+private profiles in which T3 Code runs it
+(`~/.t3/userdata/providers/antigravity/*/antigravity-acp`):
+
+- `brain/*/.system_generated/logs/*.jsonl`
+- `conversations/*.db` and `conversation_summaries.db`
+
+The databases hold the conversations that Antigravity opens. The logs hold the
+same conversations as text. T3 Code keeps its Claude Code and Codex sessions in
+those tools' homes, so they are copied with the rest. Its own database is not
+copied, because it holds sign-in sessions.
+
 Claude desktop app (`claude_desktop_home`), with `[sources] claude_desktop`:
 
 - `claude-code-sessions/**/*.json`: each session's title, folder, and settings,
@@ -161,20 +177,26 @@ Claude desktop app (`claude_desktop_home`), with `[sources] claude_desktop`:
   `~/.claude/projects`.
 
 Nothing else is copied. The backup never copies credentials (`auth.json`,
-`.credentials.json`), other SQLite databases, `file-history/`, `todos/`, or
-`settings.json`. It skips symbolic links, FIFOs, and sockets, and it does not
-follow a symbolic link to a directory.
+`.credentials.json`, `antigravity-oauth-token`), other SQLite databases,
+`file-history/`, `todos/`, or `settings.json`. It skips symbolic links, FIFOs,
+and sockets, and it does not follow a symbolic link to a directory.
 
-Each file lands at `<dest_root>/<host>/claude/<path>`,
-`<dest_root>/<host>/claude-desktop/<path>`, or `<dest_root>/<host>/codex/<path>`,
-where `<path>` is relative to the source home. Each host also has a
+Each file lands at `<dest_root>/<host>/<source>/<path>`. Each host also has a
 `.last-run.json` record.
+
+| `<source>` | `<path>` is relative to |
+| --- | --- |
+| `claude` | `claude_home` |
+| `claude-desktop` | `claude_desktop_home` |
+| `codex` | `codex_home` |
+| `gemini` | `gemini_home` |
+| `t3-antigravity` | `userdata/providers/antigravity` in `t3_home` |
 
 A database is never copied as a live file, because the app may be writing it.
 When the database or its `-wal` file is newer than the copy on the NAS, the run
 writes a consistent snapshot with SQLite's online backup to
-`<state>/snapshots/codex/<name>`, gives it the source mtime, and copies the
-snapshot by the rules below. An unchanged database costs only two `stat` calls.
+`<state>/snapshots`, gives it the source mtime, copies the snapshot by the rules
+below, and removes it. An unchanged database costs only two `stat` calls.
 
 ## How copies work
 
@@ -213,10 +235,13 @@ from:
 - Claude Code: copy `<dest_root>/<host>/claude/<path>` to `~/.claude/<path>`.
 - Codex: copy `<dest_root>/<host>/codex/<path>` to `$CODEX_HOME/<path>`, or to
   `~/.codex/<path>` when `CODEX_HOME` is unset.
+- Antigravity: copy `<dest_root>/<host>/gemini/<path>` to `~/.gemini/<path>`.
+- Antigravity in T3 Code: copy `<dest_root>/<host>/t3-antigravity/<path>` to
+  `~/.t3/userdata/providers/antigravity/<path>`.
 
 A Claude session file restored into `~/.claude/projects/<slug>/` appears in
-`claude --resume`. Restore a Codex database only while Codex is closed, and
-delete its old `-wal` and `-shm` files first, because they belong to the old
+`claude --resume`. Restore a database only while the app that owns it is closed,
+and delete its old `-wal` and `-shm` files first, because they belong to the old
 database.
 
 ## Windows

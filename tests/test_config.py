@@ -17,6 +17,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("USERPROFILE", str(home_dir))
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("T3CODE_HOME", raising=False)
     monkeypatch.delenv("AGENT_SESSION_BACKUP_CONFIG", raising=False)
     monkeypatch.setattr(socket, "gethostname", lambda: "Dirac.local")
     monkeypatch.setattr(sys, "platform", "linux")
@@ -35,6 +36,8 @@ def test_missing_file_on_linux_yields_defaults(tmp_path: Path, home: Path) -> No
         dest_root=home / "synology" / "Archive" / "agent-sessions",
         claude_home=home / ".claude",
         codex_home=home / ".codex",
+        gemini_home=home / ".gemini",
+        t3_home=home / ".t3",
         sources=Sources(claude=True, codex=True),
     )
 
@@ -63,10 +66,13 @@ host = "my-mac"
 dest_root = "/mnt/archive"
 claude_home = "/data/claude"
 codex_home = "/data/codex"
+gemini_home = "/data/gemini"
+t3_home = "/data/t3"
 
 [sources]
 claude = false
 codex = false
+antigravity = false
 """,
     )
     assert load(path) == Config(
@@ -74,7 +80,9 @@ codex = false
         dest_root=Path("/mnt/archive"),
         claude_home=Path("/data/claude"),
         codex_home=Path("/data/codex"),
-        sources=Sources(claude=False, codex=False),
+        gemini_home=Path("/data/gemini"),
+        t3_home=Path("/data/t3"),
+        sources=Sources(claude=False, codex=False, antigravity=False),
     )
 
 
@@ -88,6 +96,13 @@ def test_codex_home_environment_applies_when_file_omits_it(
 ) -> None:
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-env"))
     assert load(tmp_path / "absent.toml").codex_home == tmp_path / "codex-env"
+
+
+def test_t3_home_environment_applies_when_file_omits_it(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("T3CODE_HOME", str(tmp_path / "t3-env"))
+    assert load(tmp_path / "absent.toml").t3_home == tmp_path / "t3-env"
 
 
 def test_file_codex_home_overrides_environment(

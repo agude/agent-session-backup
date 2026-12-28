@@ -12,9 +12,18 @@ from agent_session_backup import paths
 
 HOST_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _TOP_LEVEL_KEYS = frozenset(
-    {"host", "dest_root", "claude_home", "codex_home", "claude_desktop_home", "sources"}
+    {
+        "host",
+        "dest_root",
+        "claude_home",
+        "codex_home",
+        "gemini_home",
+        "t3_home",
+        "claude_desktop_home",
+        "sources",
+    }
 )
-_SOURCE_KEYS = frozenset({"claude", "codex", "claude_desktop", "codex_sqlite"})
+_SOURCE_KEYS = frozenset({"claude", "codex", "antigravity", "claude_desktop", "codex_sqlite"})
 # The Claude desktop app from the Microsoft Store keeps its data in its package's
 # redirected AppData; a direct install uses %APPDATA%\Claude.
 CLAUDE_STORE_PACKAGE = "AnthropicPBC.Claude_*"
@@ -31,6 +40,8 @@ class ConfigError(Exception):
 class Sources:
     """Which tools the backup reads.
 
+    ``antigravity`` is conversations from the Antigravity app, its command line, and
+    the private Antigravity profiles that T3 Code keeps.
     ``claude_desktop`` is the Claude desktop app's session metadata.
     ``codex_sqlite`` is snapshots of the Codex thread databases, where the Codex
     desktop app keeps conversations whose rollout files are gone.
@@ -38,6 +49,7 @@ class Sources:
 
     claude: bool = True
     codex: bool = True
+    antigravity: bool = True
     claude_desktop: bool = True
     codex_sqlite: bool = False
 
@@ -53,6 +65,8 @@ class Config:
     dest_root: Path
     claude_home: Path
     codex_home: Path
+    gemini_home: Path
+    t3_home: Path
     sources: Sources
     claude_desktop_home: Path | None = None
 
@@ -79,10 +93,13 @@ def load(path: Path | None = None) -> Config:
         host=_host(config_path, data),
         dest_root=_dest_root(config_path, data),
         claude_home=_path(config_path, data, "claude_home", Path.home() / ".claude"),
-        codex_home=_path(config_path, data, "codex_home", _codex_default()),
+        codex_home=_path(config_path, data, "codex_home", _home_default("CODEX_HOME", ".codex")),
+        gemini_home=_path(config_path, data, "gemini_home", Path.home() / ".gemini"),
+        t3_home=_path(config_path, data, "t3_home", _home_default("T3CODE_HOME", ".t3")),
         sources=Sources(
             claude=_flag(config_path, sources, "claude"),
             codex=_flag(config_path, sources, "codex"),
+            antigravity=_flag(config_path, sources, "antigravity"),
             claude_desktop=_flag(config_path, sources, "claude_desktop"),
             codex_sqlite=_flag(config_path, sources, "codex_sqlite", paths.is_windows()),
         ),
@@ -195,8 +212,9 @@ def _claude_desktop_default() -> Path | None:
     return direct if direct is not None and direct.is_dir() else None
 
 
-def _codex_default() -> Path:
-    override = os.environ.get("CODEX_HOME", "")
+def _home_default(variable: str, directory: str) -> Path:
+    """Return the tool home that ``variable`` names, else ``directory`` under the home."""
+    override = os.environ.get(variable, "")
     if override:
         return Path(override).expanduser()
-    return Path.home() / ".codex"
+    return Path.home() / directory

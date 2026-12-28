@@ -61,6 +61,7 @@ def isolated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("XDG_STATE_HOME", str(home / ".local" / "state"))
     monkeypatch.setenv("AGENT_SESSION_BACKUP_CONFIG", str(home / "config.toml"))
     monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    monkeypatch.setenv("T3CODE_HOME", str(home / ".t3"))
 
 
 @pytest.fixture(autouse=True)

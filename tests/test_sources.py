@@ -41,6 +41,25 @@ CODEX_SOURCES = [
     "codex/session_index.jsonl",
     "codex/sessions/2026/10/26/rollout-x.jsonl",
 ]
+ANTIGRAVITY_FILES = (
+    "brain/c1/.system_generated/logs/transcript.jsonl",
+    "brain/c1/.system_generated/logs/transcript_full.jsonl",
+    "brain/c1/.system_generated/logs/chunks/transcript/0.jsonl",
+    "brain/c1/.system_generated/steps/1/output.txt",
+    "brain/c1/scratch/chunks/review_1.jsonl",
+    "conversations/c1.db",
+    "conversations/c1.db-wal",
+    "conversation_summaries.db",
+    "antigravity-oauth-token",
+    "settings.json",
+)
+# Each file that the backup copies, and whether it is copied through a snapshot.
+ANTIGRAVITY_SOURCES = {
+    "brain/c1/.system_generated/logs/transcript.jsonl": False,
+    "brain/c1/.system_generated/logs/transcript_full.jsonl": False,
+    "conversations/c1.db": True,
+    "conversation_summaries.db": True,
+}
 EXCLUDED_PARTS = frozenset(
     {"auth.json", ".credentials.json", "state_5.sqlite", "file-history", "todos", "settings.json"}
 )
@@ -68,6 +87,8 @@ def make_config(claude: Path, codex: Path, sources: Sources | None = None) -> Co
         dest_root=claude.parent / "dest",
         claude_home=claude,
         codex_home=codex,
+        gemini_home=claude.parent / "gemini",
+        t3_home=claude.parent / "t3",
         sources=Sources() if sources is None else sources,
     )
 
@@ -99,6 +120,32 @@ def test_both_tools_yield_in_relpath_order(homes: tuple[Path, Path]) -> None:
     claude, codex = homes
     names, _ = scan(make_config(claude, codex))
     assert names == CLAUDE_SOURCES + CODEX_SOURCES
+
+
+def test_antigravity_yields_logs_and_databases_from_each_directory(tmp_path: Path) -> None:
+    for name in ANTIGRAVITY_FILES:
+        touch(tmp_path / "gemini" / "antigravity" / name)
+        touch(tmp_path / "gemini" / "antigravity-cli" / name)
+        touch(tmp_path / "t3/userdata/providers/antigravity/ab12/antigravity-acp" / name)
+    touch(tmp_path / "gemini" / "oauth_creds.json")
+    touch(tmp_path / "t3/userdata/statev2.sqlite")
+    config = make_config(tmp_path / "claude", tmp_path / "codex")
+    found = {source.relpath.as_posix(): source.snapshot for source in iter_sources(config)}
+    assert found == {
+        f"{directory}/{name}": snapshot
+        for directory in (
+            "gemini/antigravity",
+            "gemini/antigravity-cli",
+            "t3-antigravity/ab12/antigravity-acp",
+        )
+        for name, snapshot in ANTIGRAVITY_SOURCES.items()
+    }
+
+
+def test_disabled_antigravity_source_yields_nothing(tmp_path: Path) -> None:
+    touch(tmp_path / "gemini/antigravity/conversations/c1.db")
+    config = make_config(tmp_path / "claude", tmp_path / "codex", Sources(antigravity=False))
+    assert list(iter_sources(config)) == []
 
 
 def test_excluded_files_are_never_yielded(homes: tuple[Path, Path]) -> None:

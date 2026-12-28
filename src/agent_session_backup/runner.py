@@ -114,6 +114,9 @@ def check_pass(config: Config, *, verbose: bool = False) -> int:
         f"claude_home: {config.claude_home} ({'enabled' if config.sources.claude else 'disabled'})"
     )
     print(f"codex_home: {config.codex_home} ({'enabled' if config.sources.codex else 'disabled'})")
+    antigravity = "enabled" if config.sources.antigravity else "disabled"
+    print(f"gemini_home: {config.gemini_home} ({antigravity})")
+    print(f"t3_home: {config.t3_home} ({antigravity})")
     desktop = config.claude_desktop_home or "not found"
     print(
         f"claude_desktop_home: {desktop} "
@@ -196,8 +199,9 @@ def _run_locked(
 def _copy(
     source: SourceFile, host_dir: Path, started: datetime, tally: Tally, snapshot_dir: Path
 ) -> None:
-    """Copy one source. A database is first snapshotted into ``snapshot_dir``."""
+    """Copy one source. A database is copied from a temporary snapshot in ``snapshot_dir``."""
     target = host_dir / source.relpath
+    snapshot_path = snapshot_dir / source.relpath
     try:
         target_stat = _stat_or_none(target)
         if _planned_action(source, target_stat) is Action.SKIP:
@@ -205,7 +209,7 @@ def _copy(
             return
         path = source.path
         if source.snapshot:
-            path = snapshot_dir / source.relpath
+            path = snapshot_path
             snapshot.take(source.path, path)
         action = decide(path.stat(), target_stat)
         if action is Action.SKIP:
@@ -215,6 +219,9 @@ def _copy(
     except (OSError, sqlite3.Error) as error:
         _record_error(tally, source.path, error)
         return
+    finally:
+        if source.snapshot:
+            _remove_snapshot(snapshot_path)
     if outcome.identical:
         tally.skipped += 1
         logger.debug("restored the mtime of %s", source.relpath.as_posix())
@@ -227,6 +234,14 @@ def _copy(
     logger.debug("%s %s (%d bytes)", action.value, source.relpath.as_posix(), outcome.bytes_copied)
     if outcome.backup is not None:
         logger.debug("kept the previous copy as %s", outcome.backup)
+
+
+def _remove_snapshot(path: Path) -> None:
+    """Remove a snapshot, so the state directory does not hold a second copy of every one."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as error:
+        logger.warning("cannot remove the snapshot %s: %s", path, error)
 
 
 def _stat_or_none(path: Path) -> os.stat_result | None:

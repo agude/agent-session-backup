@@ -12,6 +12,7 @@ from pathlib import Path
 from agent_session_backup.transfer import TOLERANCE_SECONDS, Action
 
 WAL_SUFFIX = "-wal"
+JOURNAL_SUFFIX = "-journal"
 
 
 def source_mtime_ns(database: Path) -> int:
@@ -41,11 +42,30 @@ def take(database: Path, output: Path) -> None:
 
     The source is opened read-only. The mtime is read before the backup, so a write
     during the backup leaves the source newer and the next run copies it again.
+
+    A database with no log is not in use. Even a read-only connection would leave an
+    empty ``-wal`` file beside it, whose mtime makes the next run copy it again, so
+    such a database is read as immutable. SQLite then ignores other writers. If one
+    appeared during the backup, the snapshot is taken again in the ordinary way.
     """
     mtime = source_mtime_ns(database)
     output.parent.mkdir(parents=True, exist_ok=True)
+    if not _has_log(database):
+        _backup(database, output, "immutable=1")
+        if _has_log(database) or source_mtime_ns(database) != mtime:
+            _backup(database, output, "mode=ro")
+    else:
+        _backup(database, output, "mode=ro")
+    os.utime(output, ns=(mtime, mtime))
+
+
+def _has_log(database: Path) -> bool:
+    return any(Path(f"{database}{suffix}").exists() for suffix in (WAL_SUFFIX, JOURNAL_SUFFIX))
+
+
+def _backup(database: Path, output: Path, query: str) -> None:
     output.unlink(missing_ok=True)
-    source = sqlite3.connect(f"{database.absolute().as_uri()}?mode=ro", uri=True)
+    source = sqlite3.connect(f"{database.absolute().as_uri()}?{query}", uri=True)
     try:
         target = sqlite3.connect(output)
         try:
@@ -54,4 +74,3 @@ def take(database: Path, output: Path) -> None:
             target.close()
     finally:
         source.close()
-    os.utime(output, ns=(mtime, mtime))
